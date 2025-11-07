@@ -16,6 +16,8 @@ import requests
 from loguru import logger
 import importlib
 from pathlib import Path
+# 新增：导入settings以读取数据库连接参数
+from config import settings
 
 # 导入ReportEngine
 try:
@@ -36,6 +38,49 @@ if REPORT_ENGINE_AVAILABLE:
 else:
     logger.info("ReportEngine不可用，跳过接口注册")
 
+    # ReportEngine 不可用时的兜底接口，避免前端 JSON 解析错误
+    @app.route('/api/report/status', methods=['GET'])
+    def report_status_fallback():
+        return jsonify({
+            'success': True,
+            'initialized': False,
+            'engines_ready': False,
+            'files_found': [],
+            'missing_files': [],
+            'message': 'ReportEngine 未安装或不可用，返回兜底状态'
+        }), 200
+
+    @app.route('/api/report/log', methods=['GET'])
+    def report_log_fallback():
+        return jsonify({'success': True, 'lines': []}), 200
+
+    @app.route('/api/report/log/clear', methods=['POST'])
+    def report_log_clear_fallback():
+        return jsonify({'success': True}), 200
+
+    @app.route('/api/report/templates', methods=['GET'])
+    def report_templates_fallback():
+        return jsonify({'success': True, 'templates': []}), 200
+
+    @app.route('/api/report/generate', methods=['POST'])
+    def report_generate_fallback():
+        return jsonify({'success': False, 'error': 'ReportEngine 未安装或不可用'}), 400
+
+    @app.route('/api/report/progress/<task_id>', methods=['GET'])
+    def report_progress_fallback(task_id):
+        return jsonify({'success': False, 'task': {'status': 'error', 'progress': 0, 'error_message': 'ReportEngine 未安装或不可用'}}), 200
+
+    @app.route('/api/report/result/<task_id>', methods=['GET'])
+    def report_result_fallback(task_id):
+        return jsonify({'success': False, 'error': 'ReportEngine 未安装或不可用'}), 400
+
+    @app.route('/api/report/result/<task_id>/json', methods=['GET'])
+    def report_result_json_fallback(task_id):
+        return jsonify({'success': False, 'error': 'ReportEngine 未安装或不可用'}), 400
+
+    @app.route('/api/report/cancel/<task_id>', methods=['POST'])
+    def report_cancel_fallback(task_id):
+        return jsonify({'success': False, 'error': 'ReportEngine 未安装或不可用'}), 400
 # 设置UTF-8编码环境
 os.environ['PYTHONIOENCODING'] = 'utf-8'
 os.environ['PYTHONUTF8'] = '1'
@@ -982,6 +1027,43 @@ def get_system_status():
         'starting': state['starting']
     })
 
+# 新增：数据库连接状态检查端点
+@app.route('/api/database/status')
+def get_database_status():
+    """检查后端对数据库的连接能力，并返回状态。"""
+    try:
+        import pymysql
+        connection = pymysql.connect(
+            host=str(settings.DB_HOST or '127.0.0.1'),
+            port=int(settings.DB_PORT or 3306),
+            user=str(settings.DB_USER or 'root'),
+            password=str(settings.DB_PASSWORD or ''),
+            database=str(settings.DB_NAME or ''),
+            charset=str(settings.DB_CHARSET or 'utf8mb4'),
+            cursorclass=pymysql.cursors.Cursor,
+        )
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT VERSION()')
+            version_row = cursor.fetchone()
+            version = version_row[0] if version_row else ''
+            cursor.execute('SELECT 1')
+            _ = cursor.fetchone()
+        connection.close()
+        return jsonify({
+            'success': True,
+            'connected': True,
+            'version': version,
+            'host': str(settings.DB_HOST),
+            'port': int(settings.DB_PORT),
+            'database': str(settings.DB_NAME)
+        })
+    except Exception as exc:
+        return jsonify({
+            'success': False,
+            'connected': False,
+            'error': str(exc)
+        }), 500
+
 
 @app.route('/api/system/start', methods=['POST'])
 def start_system():
@@ -1028,8 +1110,15 @@ def handle_status_request():
     })
 
 if __name__ == '__main__':
-    HOST = '0.0.0.0'
-    PORT = 5000
+    import argparse
+    # 支持通过命令行参数或环境变量覆盖主机和端口
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--host', default=os.environ.get('HOST', '0.0.0.0'))
+    parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', 5000)))
+    args = parser.parse_args()
+
+    HOST = args.host
+    PORT = args.port
     logger.info("等待配置确认，系统将在前端指令后启动组件...")
     logger.info(f"Flask服务器已启动，访问地址: http://{HOST}:{PORT}")
     

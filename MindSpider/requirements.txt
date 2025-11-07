@@ -30,12 +30,12 @@ pytz
 # ===============================
 # MediaCrawler爬虫依赖
 # ===============================
-Pillow==9.5.0
-playwright==1.45.0
+Pillow==10.4.0
+playwright>=1.55.0
 tenacity==8.2.2
 opencv-python
 redis~=4.6.0
-pydantic==2.5.2
+pydantic>=2.9.0
 fastapi==0.110.2
 uvicorn==0.29.0
 python-dotenv==1.0.1
